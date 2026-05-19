@@ -1,7 +1,6 @@
 githubConfigUrl: "https://github.com/BalabanovA898/kubelab"
 
-githubConfigSecret:
-  github_token: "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"
+githubConfigSecret: github_token:"###"
 
 minRunners: 0
 maxRunners: 3
