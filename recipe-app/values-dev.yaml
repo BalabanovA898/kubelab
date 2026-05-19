@@ -1,0 +1,22 @@
+backend:
+  port: "8080"
+  replicas: "1"
+  image:
+    repository: "balabanova898/recipe-backend"
+    tag: "latest"
+  db:
+    name: "recipe_book"
+    host: "postgres-external.default"
+    port: "5432"
+    user: "gopher"
+    password: "pass"
+  redis:
+    mode: "sentinel"
+    master_name: "redis-master"
+    addrs: "redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379"
+
+client:
+  replicas: "1"
+  image:
+    repository: "balabanova898/recipe-client"
+    tag: "latest"

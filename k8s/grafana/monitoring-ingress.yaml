@@ -1,0 +1,29 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: monitoring-ingress
+  namespace: default
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+spec:
+  rules:
+    - host: grafana.local # Пропишите это имя в /etc/hosts на вашей машине
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana-release # Направляем на правильный сервис от Helm
+                port:
+                  number: 80
+    - host: prometheus.local # Пропишите это имя в /etc/hosts на вашей машине
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: prometheus-server # Сервис Прометеуса из вашего списка
+                port:
+                  number: 80

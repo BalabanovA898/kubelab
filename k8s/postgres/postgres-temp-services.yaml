@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-temp-headless
+  namespace: db
+spec:
+  clusterIP: None
+  selector:
+    app: postgres
+  ports:
+    - name: postgres
+      port: 5432
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-temp
+  namespace: db
+spec:
+  type: ClusterIP
+  selector:
+    app: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432

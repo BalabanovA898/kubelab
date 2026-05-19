@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-temp-config
+  namespace: db
+data:
+  POSTGRES_DB: recipe_book_temp
+  POSTGRES_USER: gopher

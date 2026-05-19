@@ -1,0 +1,138 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=gopher
+      - POSTGRES_PASSWORD=pass
+      - POSTGRES_DB=recipe_book
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gopher -d recipe_book"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - app-net
+
+  app:
+    build:
+      context: ./app-server
+    environment:
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=gopher
+      - DB_PASSWORD=pass
+      - DB_NAME=recipe_book
+      - APP_PORT=8080
+      - REDIS_SENTINEL_ADDRS=redis-sentinel-1:26379,redis-sentinel-2:26379,redis-sentinel-3:26379
+      - REDIS_MASTER_NAME=mymaster
+
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-net
+  client:
+    build:
+      context: ./app-client
+    ports:
+      - "3000:80"
+    depends_on:
+      - app
+    networks:
+      - app-net
+    environment:
+      - REACT_APP_API_URL=/api/v1
+
+  redis-master:
+    image: bitnami/redis
+    container_name: redis-master
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+      - REDIS_REPLICATION_MODE=master
+    volumes:
+      - redis_master_data:/bitnami/redis/data
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  redis-replica-1:
+    image: bitnami/redis
+    container_name: redis-replica-1
+    depends_on:
+      - redis-master
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+      - REDIS_REPLICATION_MODE=slave
+      - REDIS_MASTER_HOST=redis-master
+      - REDIS_MASTER_PORT_NUMBER=6379
+    volumes:
+      - redis_replica_data:/bitnami/redis/data
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  redis-sentinel-1:
+    image: bitnami/redis-sentinel
+    container_name: redis-sentinel-1
+    depends_on:
+      - redis-master
+      - redis-replica-1
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+      - REDIS_MASTER_HOST=redis-master
+      - REDIS_MASTER_PORT_NUMBER=6379
+      - REDIS_SENTINEL_QUORUM=2
+      - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000
+      - REDIS_SENTINEL_FAILOVER_TIMEOUT=10000
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  redis-sentinel-2:
+    image: bitnami/redis-sentinel
+    container_name: redis-sentinel-2
+    depends_on:
+      - redis-master
+      - redis-replica-1
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+      - REDIS_MASTER_HOST=redis-master
+      - REDIS_MASTER_PORT_NUMBER=6379
+      - REDIS_SENTINEL_QUORUM=2
+      - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000
+      - REDIS_SENTINEL_FAILOVER_TIMEOUT=10000
+    networks:
+      - app-net
+    restart: unless-stopped
+
+  redis-sentinel-3:
+    image: bitnami/redis-sentinel
+    container_name: redis-sentinel-3
+    depends_on:
+      - redis-master
+      - redis-replica-1
+    environment:
+      - ALLOW_EMPTY_PASSWORD=yes
+      - REDIS_MASTER_HOST=redis-master
+      - REDIS_MASTER_PORT_NUMBER=6379
+      - REDIS_SENTINEL_QUORUM=2
+      - REDIS_SENTINEL_DOWN_AFTER_MILLISECONDS=5000
+      - REDIS_SENTINEL_FAILOVER_TIMEOUT=10000
+    networks:
+      - app-net
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redis_master_data:
+  redis_replica_data:
+
+networks:
+  app-net:
+    driver: bridge

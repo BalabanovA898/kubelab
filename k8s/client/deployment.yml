@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: client-nginx
+spec:
+  selector:
+    app: nginx
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: client-nginx
+  labels:
+    app: client-nginx
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+        - name: nginx
+          image: balabanova898/recipe-client
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: client-configmap
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+          env:
+            - name: REACT_APP_API_URL
+              value: /api/v1
+      volumes:
+        - name: client-configmap
+          configMap:
+            name: client-configmap

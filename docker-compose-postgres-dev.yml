@@ -1,0 +1,26 @@
+services:
+  dbdev:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=gopher
+      - POSTGRES_PASSWORD=pass
+      - POSTGRES_DB=recipe_book_temp
+    ports:
+      - "5444:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gopher -d recipe_book"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - pgdata-temp:/var/lib/postgresql/data
+  redisdev:
+    image: redis:7-alpine
+    ports:
+      - "6333:6379"
+    volumes:
+      - redis-temp:/data
+
+volumes:
+  pgdata-temp:
+  redis-temp:
