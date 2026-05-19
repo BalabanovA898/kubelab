@@ -68,6 +68,9 @@ func (u *DishUsecase) CreateDish(input CreateDishInput) (*domain.Dish, error) {
 	if dish.Carbs < 0 || dish.Fats < 0 || dish.Proteins < 0 {
 		return nil, errors.New("carbs, fats and proteins must be greater than 0")
 	}
+	if err := validatePhotosCount(len(input.Photos)); err != nil {
+		return nil, err
+	}
 	err := u.repository.CreateDish(dish)
 	if err != nil {
 		return nil, err
@@ -100,10 +103,10 @@ type UpdateDishInput struct {
 	Products     *[]DishProductDTO
 }
 
-func (u *DishUsecase) UpdateDish(id uuid.UUID, input UpdateDishInput) error {
+func (u *DishUsecase) UpdateDish(id uuid.UUID, input UpdateDishInput) (*domain.Dish, error) {
 	dish, err := u.repository.GetDishById(id)
 	if err != nil {
-		return err
+		return nil, mapNotFound(err, ErrDishNotFound)
 	}
 	if input.Name != nil {
 		dish.Name = *input.Name
@@ -111,7 +114,7 @@ func (u *DishUsecase) UpdateDish(id uuid.UUID, input UpdateDishInput) error {
 	if input.Products != nil {
 		err := u.repository.DeleteAllProductsFromDish(id)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, product := range *input.Products {
 			err := u.repository.AddProductToDish(&domain.DishProduct{
@@ -120,11 +123,14 @@ func (u *DishUsecase) UpdateDish(id uuid.UUID, input UpdateDishInput) error {
 				Amount:    product.Amount,
 			})
 			if err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	if input.Photos != nil {
+		if err := validatePhotosCount(len(input.Photos)); err != nil {
+			return nil, err
+		}
 		dish.Photos = input.Photos
 	}
 	if input.Category != nil {
@@ -156,9 +162,9 @@ func (u *DishUsecase) UpdateDish(id uuid.UUID, input UpdateDishInput) error {
 	}
 	err = u.repository.UpdateDish(dish)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	return dish, nil
 }
 
 func (u *DishUsecase) DeleteDish(id uuid.UUID) error {
@@ -168,7 +174,7 @@ func (u *DishUsecase) DeleteDish(id uuid.UUID) error {
 	}
 	err = u.repository.DeleteDish(id)
 	if err != nil {
-		return err
+		return mapNotFound(err, ErrDishNotFound)
 	}
 	return nil
 }

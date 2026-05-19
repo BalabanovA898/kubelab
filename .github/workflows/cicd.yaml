@@ -1,0 +1,120 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - dev
+      - master
+  pull_request:
+    branches:
+      - master
+
+env:
+  DOCKER_HUB_REPO_BACKEND: balabanova898/recipe-backend
+  DOCKER_HUB_REPO_FRONTEND: balabanova898/recipe-client
+
+jobs:
+  unit-tests:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    runs-on: my-runners
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Run Go Unit Tests
+        run: |
+          cd app-server
+          go test -v -short ./...
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run Frontend Tests
+        run: |
+          cd app-client
+          npm ci
+          npm test -- --watchAll=false --ci
+
+  deploy-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: my-runners
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and Push Dev Images
+        run: |
+          docker build -t $DOCKER_HUB_REPO_BACKEND:dev ./app-server
+          docker build -t $DOCKER_HUB_REPO_FRONTEND:dev ./app-client
+          docker push $DOCKER_HUB_REPO_BACKEND:dev
+          docker push $DOCKER_HUB_REPO_FRONTEND:dev
+
+      - name: Deploy to Dev Namespace
+        run: |
+          helm upgrade --install recipe-app ./recipe-app \
+            --namespace dev \
+            --set backend.image.repository=$DOCKER_HUB_REPO_BACKEND \
+            --set backend.image.tag=dev \
+            --set frontend.image.repository=$DOCKER_HUB_REPO_FRONTEND \
+            --set frontend.image.tag=dev
+
+  deploy-qa:
+    needs: unit-tests
+    if: github.event_name == 'pull_request' && github.base_ref == 'master'
+    runs-on: my-runners
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to QA Namespace
+        run: |
+          helm upgrade --install recipe-app-qa ./recipe-app \
+            --namespace qa \
+            --set backend.image.repository=$DOCKER_HUB_REPO_BACKEND \
+            --set backend.image.tag=dev \
+            --set frontend.image.repository=$DOCKER_HUB_REPO_FRONTEND \
+            --set frontend.image.tag=dev
+
+  deploy-prod:
+    needs: unit-tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: my-runners
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and Push Prod Images
+        run: |
+          docker build -t $DOCKER_HUB_REPO_BACKEND:latest ./app-server
+          docker build -t $DOCKER_HUB_REPO_FRONTEND:latest ./app-client
+          docker push $DOCKER_HUB_REPO_BACKEND:latest
+          docker push $DOCKER_HUB_REPO_FRONTEND:latest
+
+      - name: Deploy to Prod Namespace
+        run: |
+          helm upgrade --install recipe-app ./recipe-app \
+            --namespace prod \
+            --set backend.image.repository=$DOCKER_HUB_REPO_BACKEND \
+            --set backend.image.tag=latest \
+            --set frontend.image.repository=$DOCKER_HUB_REPO_FRONTEND \
+            --set frontend.image.tag=latest

@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"server/server/internal/domain"
 	"server/server/internal/repository"
 	"server/server/internal/usecase"
@@ -31,11 +32,11 @@ func failureResponse(code, message string) gin.H {
 }
 
 type ProductUsecase interface {
-	CreateProduct(input usecase.CreateProductInput) error
+	CreateProduct(input usecase.CreateProductInput) (*domain.Product, error)
 	SortProducts(criterias *usecase.SortingCriteria, products *[]domain.Product) ([]domain.Product, error)
 	GetAllProductsFiltered(filter repository.ProductFilter) ([]domain.Product, error)
 	DeleteProduct(id uuid.UUID) error
-	UpdateProduct(id uuid.UUID, input usecase.UpdateProductInput) error
+	UpdateProduct(id uuid.UUID, input usecase.UpdateProductInput) (*domain.Product, error)
 	GetProductById(id uuid.UUID) (*domain.Product, error)
 	GetAllDishesWithProduct(productId uuid.UUID) ([]domain.Dish, error)
 }
@@ -60,7 +61,7 @@ func (h *ProductHandler) Register(router *gin.RouterGroup) {
 	}
 }
 
-type createProductRequest struct {
+type CreateProductRequest struct {
 	Name                   string                        `json:"name" binding:"min=2"`
 	Photos                 []string                      `json:"photos"`
 	Calories               float64                       `json:"calories"`
@@ -82,28 +83,28 @@ type createProductRequest struct {
 // @Accept       json
 // @Produce      json
 // @Param        input  body      createProductRequest  true  "Данные продукта"
-// @Success      201    {object}  messageResponse
+// @Success      201    {object}  productResponse
 // @Failure      400    {object}  errorResponse
 // @Failure      422    {object}  errorResponse
 // @Router       /products [post]
 func (h *ProductHandler) Create(c *gin.Context) {
-	var req createProductRequest
+	var req CreateProductRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(400, failureResponse("VALIDATION_ERROR", "Некорректные данные: "+err.Error()))
 		return
 	}
 
-	err := h.usecase.CreateProduct(req.toCreateProductInput())
+	product, err := h.usecase.CreateProduct(req.toCreateProductInput())
 	if err != nil {
 		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
 		return
 	}
 
-	c.JSON(201, successResponse(gin.H{"message": "product created"}))
+	c.JSON(201, successResponse(gin.H{"product": product}))
 }
 
-func (r *createProductRequest) toCreateProductInput() usecase.CreateProductInput {
+func (r *CreateProductRequest) toCreateProductInput() usecase.CreateProductInput {
 	return usecase.CreateProductInput{
 		Name:                   r.Name,
 		Calories:               r.Calories,
@@ -121,17 +122,17 @@ func (r *createProductRequest) toCreateProductInput() usecase.CreateProductInput
 }
 
 type ProductSortedFilteredQuery struct {
-	Name                   *bool                          `form:"name"`
-	Calories               *bool                          `form:"calories"`
-	Proteins               *bool                          `form:"proteins"`
-	Fats                   *bool                          `form:"fats"`
-	Carbs                  *bool                          `form:"carbs"`
-	Find                   *string                        `form:"find"`
-	Category               *domain.ProductCategory        `form:"category"`
-	ReadinessForConsuption *domain.ReadinessForConsuption `form:"readiness_for_consumption"`
-	IsVegan                *bool                          `form:"is_vegan"`
-	IsSugarFree            *bool                          `form:"is_sugar_free"`
-	IsGlutenFree           *bool                          `form:"is_gluten_free"`
+	Name                   *bool   `form:"name"`
+	Calories               *bool   `form:"calories"`
+	Proteins               *bool   `form:"proteins"`
+	Fats                   *bool   `form:"fats"`
+	Carbs                  *bool   `form:"carbs"`
+	Find                   *string `form:"find"`
+	Category               *int    `form:"category"`
+	ReadinessForConsuption *int    `form:"readiness_for_consumption"`
+	IsVegan                *bool   `form:"is_vegan"`
+	IsSugarFree            *bool   `form:"is_sugar_free"`
+	IsGlutenFree           *bool   `form:"is_gluten_free"`
 }
 
 // Get godoc
@@ -158,8 +159,8 @@ func (h *ProductHandler) Get(c *gin.Context) {
 
 	products, err := h.usecase.GetAllProductsFiltered(repository.ProductFilter{
 		SearchQuery:            query.Find,
-		Category:               query.Category,
-		ReadinessForConsuption: query.ReadinessForConsuption,
+		Category:               intToProductCategory(query.Category),
+		ReadinessForConsuption: intToReadiness(query.ReadinessForConsuption),
 		IsVegan:                query.IsVegan,
 		IsSugarFree:            query.IsSugarFree,
 		IsGlutenFree:           query.IsGlutenFree,
@@ -176,7 +177,6 @@ func (h *ProductHandler) Get(c *gin.Context) {
 		Fats:     query.Fats,
 		Carbs:    query.Carbs,
 	}, &products)
-
 	if err != nil {
 		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
 		return
@@ -205,7 +205,7 @@ func (h *ProductHandler) GetById(c *gin.Context) {
 
 	product, err := h.usecase.GetProductById(id)
 	if err != nil {
-		if err.Error() == "product not found" {
+		if errors.Is(err, usecase.ErrProductNotFound) {
 			c.JSON(404, failureResponse("NOT_FOUND", err.Error()))
 			return
 		}
@@ -216,7 +216,7 @@ func (h *ProductHandler) GetById(c *gin.Context) {
 }
 
 type UpdateProductInput struct {
-	Name                   *string                        `json:"name" binding:"min=2"`
+	Name                   *string                        `json:"name" binding:"omitempty,min=2"`
 	Photos                 *[]string                      `json:"photos"`
 	Calories               *float64                       `json:"calories"`
 	Proteins               *float64                       `json:"proteins"`
@@ -238,7 +238,7 @@ type UpdateProductInput struct {
 // @Produce      json
 // @Param        id     path      string              true  "UUID продукта"
 // @Param        input  body      UpdateProductInput  true  "Поля для обновления"
-// @Success      200    {object}  messageResponse
+// @Success      200    {object}  productResponse
 // @Failure      400    {object}  errorResponse
 // @Failure      500    {object}  errorResponse
 // @Router       /products/{id} [put]
@@ -251,11 +251,11 @@ func (h *ProductHandler) Update(c *gin.Context) {
 
 	var req UpdateProductInput
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, failureResponse("VALIDATION_ERROR", err.Error()))
+		c.JSON(400, failureResponse("VALIDATION_ERROR", "Некорректные данные: "+err.Error()))
 		return
 	}
 
-	err = h.usecase.UpdateProduct(id, usecase.UpdateProductInput{
+	product, err := h.usecase.UpdateProduct(id, usecase.UpdateProductInput{
 		Name:                   req.Name,
 		Calories:               req.Calories,
 		Proteins:               req.Proteins,
@@ -270,10 +270,14 @@ func (h *ProductHandler) Update(c *gin.Context) {
 		IsGlutenFree:           req.IsGlutenFree,
 	})
 	if err != nil {
-		c.JSON(500, failureResponse("INTERNAL_ERROR", err.Error()))
+		if errors.Is(err, usecase.ErrProductNotFound) {
+			c.JSON(404, failureResponse("NOT_FOUND", err.Error()))
+			return
+		}
+		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
 		return
 	}
-	c.JSON(200, successResponse(gin.H{"message": "product updated"}))
+	c.JSON(200, successResponse(gin.H{"product": product}))
 }
 
 // Delete godoc
@@ -320,7 +324,7 @@ func (h *ProductHandler) GetDishesWithProduct(c *gin.Context) {
 
 	dishes, err := h.usecase.GetAllDishesWithProduct(id)
 	if err != nil {
-		if err.Error() == "product not found" {
+		if errors.Is(err, usecase.ErrProductNotFound) {
 			c.JSON(404, failureResponse("NOT_FOUND", err.Error()))
 			return
 		}

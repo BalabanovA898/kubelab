@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"server/server/internal/domain"
 	"server/server/internal/repository"
 	"server/server/internal/usecase"
@@ -13,7 +14,7 @@ import (
 
 type DishUsecase interface {
 	CreateDish(input usecase.CreateDishInput) (*domain.Dish, error)
-	UpdateDish(id uuid.UUID, input usecase.UpdateDishInput) error
+	UpdateDish(id uuid.UUID, input usecase.UpdateDishInput) (*domain.Dish, error)
 	DeleteDish(id uuid.UUID) error
 	GetDishes(filter repository.DishFilter) ([]domain.Dish, error)
 	GetDishProducts(id uuid.UUID) ([]domain.DishProduct, error)
@@ -37,11 +38,11 @@ func (h *DishHandler) Register(router *gin.RouterGroup) {
 }
 
 type DishFilterQuery struct {
-	Category     *domain.DishCategory `form:"category"`
-	IsVegan      *bool                `form:"is_vegan"`
-	IsSugarFree  *bool                `form:"is_sugar_free"`
-	IsGlutenFree *bool                `form:"is_gluten_free"`
-	SearchQuery  string               `form:"name"`
+	Category     *int    `form:"category"`
+	IsVegan      *bool   `form:"is_vegan"`
+	IsSugarFree  *bool   `form:"is_sugar_free"`
+	IsGlutenFree *bool   `form:"is_gluten_free"`
+	SearchQuery  *string `form:"name"`
 }
 
 // Get godoc
@@ -64,11 +65,11 @@ func (h *DishHandler) Get(c *gin.Context) {
 	}
 
 	dishes, err := h.usecase.GetDishes(repository.DishFilter{
-		Category:     query.Category,
+		Category:     intToDishCategory(query.Category),
 		IsVegan:      query.IsVegan,
 		IsSugarFree:  query.IsSugarFree,
 		IsGlutenFree: query.IsGlutenFree,
-		SearchQuery:  &query.SearchQuery,
+		SearchQuery:  query.SearchQuery,
 	})
 	if err != nil {
 		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
@@ -102,7 +103,7 @@ type createDishRequest struct {
 // @Param        input  body      createDishRequest  true  "Данные блюда"
 // @Success      201    {object}  dishResponse
 // @Failure      400    {object}  errorResponse
-// @Failure      500    {object}  errorResponse
+// @Failure      422    {object}  errorResponse
 // @Router       /dishes [post]
 func (h *DishHandler) Create(c *gin.Context) {
 	var req createDishRequest
@@ -126,7 +127,7 @@ func (h *DishHandler) Create(c *gin.Context) {
 		IsGlutenFree: req.IsGlutenFree,
 	})
 	if err != nil {
-		c.JSON(500, failureResponse("INTERNAL_ERROR", err.Error()))
+		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
 		return
 	}
 	c.JSON(201, successResponse(gin.H{"dish": res}))
@@ -155,7 +156,7 @@ type updateDishRequest struct {
 // @Produce      json
 // @Param        id     path      string             true  "UUID блюда"
 // @Param        input  body      updateDishRequest  true  "Поля для обновления"
-// @Success      200    {object}  messageResponse
+// @Success      200    {object}  dishResponse
 // @Failure      400    {object}  errorResponse
 // @Failure      404    {object}  errorResponse
 // @Failure      500    {object}  errorResponse
@@ -189,16 +190,16 @@ func (h *DishHandler) Update(c *gin.Context) {
 		input.Photos = pq.StringArray(*req.Photos)
 	}
 
-	err = h.usecase.UpdateDish(id, input)
+	dish, err := h.usecase.UpdateDish(id, input)
 	if err != nil {
-		if err.Error() == "dish not found" {
+		if errors.Is(err, usecase.ErrDishNotFound) {
 			c.JSON(404, failureResponse("NOT_FOUND", err.Error()))
 			return
 		}
-		c.JSON(500, failureResponse("INTERNAL_ERROR", err.Error()))
+		c.JSON(422, failureResponse("UNPROCESSABLE_ENTITY", err.Error()))
 		return
 	}
-	c.JSON(200, successResponse(gin.H{"message": "dish updated"}))
+	c.JSON(200, successResponse(gin.H{"dish": dish}))
 }
 
 // Delete godoc
@@ -221,7 +222,7 @@ func (h *DishHandler) Delete(c *gin.Context) {
 
 	err = h.usecase.DeleteDish(id)
 	if err != nil {
-		if err.Error() == "dish not found" {
+		if errors.Is(err, usecase.ErrDishNotFound) {
 			c.JSON(404, failureResponse("NOT_FOUND", err.Error()))
 			return
 		}
@@ -248,7 +249,6 @@ func (h *DishHandler) GetProducts(c *gin.Context) {
 	}
 
 	products, err := h.usecase.GetDishProducts(id)
-
 	if err != nil {
 		c.JSON(500, failureResponse("INTERNAL_ERROR", err.Error()))
 		return

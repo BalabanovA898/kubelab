@@ -1,10 +1,7 @@
 package repository
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-
 	"server/server/internal/domain"
 
 	"github.com/google/uuid"
@@ -51,20 +48,7 @@ func (r *PostgresRepository) GetAllProducts() ([]domain.Product, error) {
 
 func (r *PostgresRepository) GetProductById(productId uuid.UUID) (*domain.Product, error) {
 	var product domain.Product
-	if client != nil {
-		cachedProduct, err := client.Get(context.Background(), "product:"+productId.String()).Result()
-		if err == nil {
-			json.Unmarshal([]byte(cachedProduct), &product)
-			return &product, nil
-		}
-	}
-
 	result := r.db.Where("id = ?", productId).First(&product)
-
-	if client != nil {
-		client.Set(context.Background(), "product:"+productId.String(), product, 0)
-	}
-
 	return &product, result.Error
 }
 
@@ -89,7 +73,6 @@ func (r *PostgresRepository) IsProductInUse(productId uuid.UUID) (bool, error) {
 	}
 	return count > 0, nil
 }
-
 func (r *PostgresRepository) IsProductExist(name string) (bool, error) {
 	var count int64
 	res := r.db.Table("products").Where("name = ?", name).Count(&count)
@@ -137,9 +120,7 @@ func (r *PostgresRepository) CreateDish(dish *domain.Dish) error {
 
 func (r *PostgresRepository) GetDishById(dishId uuid.UUID) (*domain.Dish, error) {
 	var dish domain.Dish
-
 	result := r.db.Where("id = ?", dishId).First(&dish)
-
 	return &dish, result.Error
 }
 

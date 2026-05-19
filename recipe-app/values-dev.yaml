@@ -3,7 +3,7 @@ backend:
   replicas: "1"
   image:
     repository: "balabanova898/recipe-backend"
-    tag: "latest"
+    tag: "dev"
   db:
     name: "recipe_book"
     host: "postgres-external.default"
@@ -19,4 +19,7 @@ client:
   replicas: "1"
   image:
     repository: "balabanova898/recipe-client"
-    tag: "latest"
+    tag: "dev"
+
+ingress:
+  host: "dev.app.local"

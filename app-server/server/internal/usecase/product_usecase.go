@@ -124,22 +124,25 @@ func (u *ProductUsecase) GetAllProductsFiltered(filter repository.ProductFilter)
 	return products, nil
 }
 
-func (u *ProductUsecase) CreateProduct(input CreateProductInput) error {
+func (u *ProductUsecase) CreateProduct(input CreateProductInput) (*domain.Product, error) {
 	res, err := u.repository.IsProductExist(input.Name)
 
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if res {
-		return errors.New("product with that name already exists")
+		return nil, errors.New("product with that name already exists")
 	}
 	if (input.Fats + input.Proteins + input.Carbs) > 100 {
-		return errors.New("sum of fats, proteins and carbs must be less than 100")
+		return nil, errors.New("sum of fats, proteins and carbs must be less than 100")
 	}
 	if input.Carbs < 0 || input.Fats < 0 || input.Proteins < 0 {
-		return errors.New("carbs, fats and proteins must be greater than 0")
+		return nil, errors.New("carbs, fats and proteins must be greater than 0")
 	}
-	err = u.repository.CreateProduct(&domain.Product{
+	if err := validatePhotosCount(len(*input.Photos)); err != nil {
+		return nil, err
+	}
+	product := &domain.Product{
 		Name:                   input.Name,
 		Photos:                 pq.StringArray(*input.Photos),
 		Calories:               input.Calories,
@@ -152,11 +155,12 @@ func (u *ProductUsecase) CreateProduct(input CreateProductInput) error {
 		IsVegan:                input.IsVegan,
 		IsSugarFree:            input.IsSugarFree,
 		IsGlutenFree:           input.IsGlutenFree,
-	})
-	if err != nil {
-		return err
 	}
-	return nil
+	err = u.repository.CreateProduct(product)
+	if err != nil {
+		return nil, err
+	}
+	return product, nil
 }
 
 func (u *ProductUsecase) DeleteProduct(id uuid.UUID) error {
@@ -174,10 +178,10 @@ func (u *ProductUsecase) DeleteProduct(id uuid.UUID) error {
 	return nil
 }
 
-func (u *ProductUsecase) UpdateProduct(id uuid.UUID, input UpdateProductInput) error {
+func (u *ProductUsecase) UpdateProduct(id uuid.UUID, input UpdateProductInput) (*domain.Product, error) {
 	res, err := u.repository.GetProductById(id)
 	if err != nil {
-		return err
+		return nil, mapNotFound(err, ErrProductNotFound)
 	}
 	if input.Name != nil {
 		res.Name = *input.Name
@@ -195,6 +199,9 @@ func (u *ProductUsecase) UpdateProduct(id uuid.UUID, input UpdateProductInput) e
 		res.Fats = *input.Fats
 	}
 	if input.Photos != nil {
+		if err := validatePhotosCount(len(*input.Photos)); err != nil {
+			return nil, err
+		}
 		res.Photos = pq.StringArray(*input.Photos)
 	}
 	if input.IsVegan != nil {
@@ -216,24 +223,31 @@ func (u *ProductUsecase) UpdateProduct(id uuid.UUID, input UpdateProductInput) e
 		res.Composition = *input.Composition
 	}
 	if (res.Fats + res.Proteins + res.Carbs) > 100 {
-		return errors.New("sum of fats, proteins and carbs must be less than 100")
+		return nil, errors.New("sum of fats, proteins and carbs must be less than 100")
+	}
+	if (res.Fats < 0 || res.Proteins < 0 || res.Carbs < 0 || res.Calories < 0) {
+		return nil, errors.New("fats, calories, proteins and carbs must be positive")
 	}
 	err = u.repository.UpdateProduct(res)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return nil
+	return res, nil
 }
 
 func (u *ProductUsecase) GetProductById(id uuid.UUID) (*domain.Product, error) {
 	product, err := u.repository.GetProductById(id)
 	if err != nil {
-		return nil, err
+		return nil, mapNotFound(err, ErrProductNotFound)
 	}
 	return product, nil
 }
 
 func (u *ProductUsecase) GetAllDishesWithProduct(productId uuid.UUID) ([]domain.Dish, error) {
+	_, err := u.repository.GetProductById(productId)
+	if err != nil {
+		return nil, mapNotFound(err, ErrProductNotFound)
+	}
 	dishes, err := u.repository.GetAllDishesWithProduct(productId)
 	if err != nil {
 		return nil, err

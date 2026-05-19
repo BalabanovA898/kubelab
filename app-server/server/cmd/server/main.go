@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-
 	_ "server/docs"
 	v1 "server/server/internal/delivery/http/v1"
 	"server/server/internal/repository"
@@ -63,8 +62,8 @@ func main() {
 		db_config.DBPort,
 		db_config.DBUser,
 		db_config.DBPassword,
-		db_config.DBName,
-	)
+		db_config.DBName)
+
 	if err != nil {
 		panic(err)
 	}

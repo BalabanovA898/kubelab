@@ -1,0 +1,10 @@
+githubConfigUrl: "https://github.com/BalabanovA898/kubelab"
+
+githubConfigSecret:
+  github_token: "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"
+
+minRunners: 0
+maxRunners: 3
+
+containerMode:
+  type: "dind"
